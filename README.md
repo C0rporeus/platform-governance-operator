@@ -21,7 +21,8 @@ This operator acts as an **automated platform contract**:
 The operator manages the platform contracts and intercepts API requests to enforce them.
 
 ### 1. The Contracts (CRDs)
-- **`SecurityBaseline`**: Defines and ensures minimum security standards (e.g., `runAsNonRoot`, `readOnlyRootFilesystem`).
+- **`SecurityBaseline`**: Defines and ensures minimum security standards (e.g., `runAsNonRoot`, `readOnlyRootFilesystem`) in a namespace, in `Audit`, `Warn` or `Enforce` mode.
+- **`ClusterSecurityBaseline`**: The same rules applied cluster-wide (optionally scoped by `namespaceSelector`). Inheritance is additive: a namespaced baseline can add rules but never relax a cluster one.
 - **`WorkloadPolicy`**: Enforces resource limits (`requests`/`limits`), mandatory organizational labels (e.g., `cost-center`, `owner`), and default HPA behavior for Deployments.
 - **`TelemetryProfile`**: Automates the injection of observability configurations (e.g., tracing agents or OpenTelemetry environment variables).
 

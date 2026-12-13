@@ -24,40 +24,58 @@ api/v1alpha1/                       CRD type definitions (kubebuilder markers li
   policy_target_types.go            PolicyTargetReference + PolicyTargeting (embedded in all 3 specs)
   zz_generated.deepcopy.go          AUTO-GENERATED — never edit
 internal/controller/                Reconciliation logic (one file per CRD)
-  securitybaseline_controller.go
-  clustersecuritybaseline_controller.go
+  securitybaseline_controller.go    Available status + continuous assessment (HU-02.5)
+  clustersecuritybaseline_controller.go  Same, cluster-wide
   workloadpolicy_controller.go      Includes HPA lifecycle management
   telemetryprofile_controller.go
+  audit_scan.go                     AuditReconciler.Assess: bounded scan of existing Pods (reuses Governor.Evaluate)
+  audit_status.go                   status.compliance summary + Compliant condition
   reconcile_status_helper.go        Shared status condition helpers
-  reconcile_status_helper_test.go   Unit tests for unexported status helper
-  workloadpolicy_hpa_test.go        Unit tests for unexported HPA helpers
+  *_test.go                         Unit tests for unexported helpers (status, audit status, HPA)
 internal/policy/                    Pure in-memory policy resolution (no API calls)
   resolver.go                       Specificity ordering: targetRef > selector > namespace > cluster; generic Select()
-  subject.go                        SubjectForPod (Pod + owners + Deployment derived from ReplicaSet) / SubjectForDeployment
+  subject.go                        SubjectForPod / SubjectForDeployment / SubjectForStatefulSet
   cluster.go                        DefaultExcludedNamespaces, IsClusterExcluded, NamespaceMatches
   validate.go                       ValidateTargeting (used by the CRD validating webhooks)
+  warnings.go                       TargetingWarnings: author warnings for targeting the early check cannot evaluate
   index.go                          Field index `spec.policyScope` (registered in cmd/main.go)
+internal/decision/                  Canonical decision contract (ADR-0005): Envelope, Outcome, ReasonCode. Pure; not wired yet
 internal/webhook/
-  v1alpha1/                         CRD defaulting/validating webhooks
-  core/                             Core API (Pod) webhooks
-    governor.go                     Governor: the single baseline selection + evaluation path (Pod and workload webhooks)
+  v1alpha1/                         CRD defaulting/validating webhooks (all four kinds)
+  core/                             Core API (Pod) and workload webhooks
+    governor.go                     Governor: the single baseline selection + evaluation path (Pod, workload and audit)
+    evaluator.go                    Rule evaluation and SecurityViolation
+    defaulter.go                    Defaulter.Apply: labels, resources, OTel (shared by PodMutator and early validation)
     pod_webhook.go                  Validating webhook (the security boundary, fails closed)
     pod_mutating_webhook.go         Mutating webhook
-    workload_webhook.go             Early validation of Deployment/StatefulSet templates (feedback, fails open)
+    admission_guards.go             Mirror Pod / exempt-update guards
+    workload_webhook.go             Early validation of Deployment/StatefulSet/DaemonSet/Job/CronJob templates (feedback, fails open)
+    early_report.go                 Warning report that fits the API server budget
+    dryrun.go, early_dryrun.go      Opt-in dry-run fidelity (ADR-0004)
 config/
   crd/bases/                        AUTO-GENERATED — never edit
   rbac/role.yaml                    AUTO-GENERATED — never edit
   webhook/manifests.yaml            AUTO-GENERATED — never edit
   samples/                          Example CRs — edit freely
   default/                          Kustomization entry point
-docs/adrs/                          Architecture Decision Records
-docs/GOOD-PRACTICES-EVIDENCE.md       Evidence document: sources, practices, design decisions, deviations, traceability (update when a decision changes)
+  dry-run/                          Opt-in overlay for dry-run fidelity (create pods + admission safeguard)
+hack/ci/check-early-warnings.sh     Change-control gate for early validation warnings
+hack/evidence/                      Tooling for the evidence ledger (docs/evidence)
+scripts/e2e-test.sh                 Local e2e helper
+docs/adrs/                          Architecture Decision Records (0001-0005)
+docs/USER-GUIDE.md                  Technical user guide
+docs/RUNBOOK-COMPLIANCE.md          Continuous compliance runbook (Spanish)
+docs/GOOD-PRACTICES-EVIDENCE.md     Evidence document: sources, practices, design decisions, deviations, traceability (update when a decision changes)
+docs/evidence/                      Verification records and source ledger
 test/
   integration/                      envtest-based integration tests (included in make test)
     suite_test.go                   envtest bootstrap (shared k8sClient, ctx)
-    controller_test_helpers.go      expectAvailableCondition shared helper
-    *_controller_test.go            Reconcile() smoke tests via public API (3 files)
+    controller_helpers_test.go      controllerSmokeBody shared Reconcile smoke test
+    *_controller_test.go            Reconcile() smoke tests via public API
     workloadpolicy_hpa_test.go      HPA lifecycle integration tests (12 specs)
+    audit_scan_test.go, cel_validation_test.go, workloadpolicy_targeting_test.go
+  manifests/                        Availability invariants over the rendered manifests (no cluster needed)
+  ci/                               Tests for the change-control gate script (fake kubectl)
   e2e/                              End-to-end tests (requires Kind cluster)
   utils/                            Shared test utilities (envtest binary discovery)
 Makefile                            All build/test/deploy commands
@@ -84,7 +102,7 @@ make run          # Run controller locally with current kubeconfig (no docker)
 ### Testing
 
 ```bash
-make test                        # All tests except e2e (internal/ + test/integration/)
+make test                        # Everything except e2e: internal/, test/integration/, test/manifests/, test/ci/ (runs manifests, generate, fmt, vet first)
 make test-e2e                    # E2E tests on Kind cluster
 make setup-test-e2e              # Create Kind cluster (name: platform-governance-operator-test-e2e)
 make cleanup-test-e2e            # Delete Kind cluster
@@ -100,7 +118,10 @@ go test ./internal/webhook/...   # Webhook handler tests only
 | Unit (private) | `internal/controller/*_test.go` | `go test` + fake/real client | Unexported helpers: HPA builders, status helper |
 | Unit (webhooks) | `internal/webhook/*/` | `go test` + fake client | Pod validator & mutator handlers |
 | Unit (policy) | `internal/policy/` | `go test` + fake indexer | Specificity resolution, index keys |
-| Integration | `test/integration/` | Ginkgo + envtest | Reconcile() smoke + HPA lifecycle (public API only) |
+| Unit (decision) | `internal/decision/` | `go test` | Contract invariants, golden reason-code registry |
+| Manifests | `test/manifests/` | `go test` | Availability invariants over the rendered manifests (see below) |
+| CI gate | `test/ci/` | `go test` + fake `kubectl` | Exit codes of `hack/ci/check-early-warnings.sh` |
+| Integration | `test/integration/` | Ginkgo + envtest | Reconcile() smoke, HPA lifecycle, audit scan, CEL rules, targeting (public API only) |
 | E2E | `test/e2e/` | Ginkgo + Kind cluster | Full deployment (build tag `//go:build e2e`) |
 
 **Rule:** `internal/controller/` only keeps `_test.go` files that test **unexported** symbols. Tests for exported behaviour go in `test/integration/`.
@@ -127,19 +148,26 @@ make uninstall    # Remove CRDs from cluster
 make undeploy     # Remove controller deployment
 ```
 
-### CI (`.github/workflows/ci.yml`)
+### CI (`.github/workflows/`)
 
-`lint` (parallel) + `test` (parallel) → `build` (requires both)
+All workflows run on push and pull request.
+
+- `ci.yml`: `lint` (parallel) + `test` (parallel) → `build` (requires both)
+- `lint.yml`, `test.yml`: standalone runs of the same lint and test jobs (they duplicate the ones in `ci.yml`)
+- `test-e2e.yml`: the e2e suite on Kind; it is independent of `ci.yml`, so `build` does not wait for it
 
 ## Architecture
 
-### Three CRDs as Platform Contracts
+### Four CRDs as Platform Contracts
 
-| CRD | Webhook Type | Enforcement |
-|---|---|---|
-| `SecurityBaseline` | Validating (Pod) | Denies Pods violating security constraints |
-| `WorkloadPolicy` | Mutating (Pod) + HPA controller | Injects labels/resources, manages HPAs |
-| `TelemetryProfile` | Mutating (Pod) | Injects OpenTelemetry env vars |
+| CRD | Scope | Webhook Type | Enforcement |
+|---|---|---|---|
+| `SecurityBaseline` | Namespaced | Validating (Pod) + early workload validation | Denies, warns or audits Pods violating security constraints |
+| `ClusterSecurityBaseline` | Cluster | Validating (Pod) + early workload validation | Same rules cluster-wide, additive over namespaced baselines (see below) |
+| `WorkloadPolicy` | Namespaced | Mutating (Pod) + HPA controller | Injects labels/resources, manages HPAs |
+| `TelemetryProfile` | Namespaced | Mutating (Pod) | Injects OpenTelemetry env vars |
+
+Both security baselines also carry `status.compliance`, written by the continuous assessment (see below). Evaluation results are not yet expressed as `decision.Envelope` (ADR-0005); each path still has its own shape.
 
 ### Admission Webhook Pipeline
 
@@ -151,8 +179,8 @@ Pod Admission Request
   → Apply highest-priority TelemetryProfile (OTEL env vars)
         ↓
 [Validating Webhook /validate-core-v1-pod]
-  → Check SecurityBaseline constraints (runAsNonRoot, readOnlyRootFilesystem)
-  → Deny if any violation found
+  → Check ClusterSecurityBaseline then SecurityBaseline rules (runAsNonRoot, readOnlyRootFilesystem, privilege, capabilities, seccomp, host namespaces, hostPath, image registries, ...)
+  → Deny only what an `Enforce` baseline forbids; `Warn`/`Audit` report without rejecting
         ↓
 Persisted to etcd
 ```
@@ -163,7 +191,7 @@ Webhook registration is **imperative** for core/v1 Pod resources (registered in 
 
 ### Controller Responsibilities
 
-- **SecurityBaselineReconciler** — Sets `Available` status. Enforcement is entirely in the validating webhook.
+- **SecurityBaselineReconciler / ClusterSecurityBaselineReconciler** — Set `Available` status and run the continuous assessment (`status.compliance`, requeue every 5 minutes). Enforcement is entirely in the validating webhook.
 - **WorkloadPolicyReconciler** — Sets `Available` status + manages HPA lifecycle:
   - Only the **highest-priority** WorkloadPolicy creates HPAs for a given Deployment
   - Per-Deployment opt-in/out via annotation `core.platform.f3nr1r.io/hpa-enabled: "true"|"false"`
@@ -180,7 +208,7 @@ Webhook registration is **imperative** for core/v1 Pod resources (registered in 
 
 ```yaml
 spec:
-  hpa:
+  horizontalScaling:
     enabledByDefault: true
     minReplicas: 2
     maxReplicas: 10
@@ -333,9 +361,11 @@ Every policy kind embeds `PolicyTargeting` (`targetRef` | `selector`; neither = 
 - **Residual limits (`TASK-02.6.10`):** `template` fidelity sees this operator's defaults, but not third-party mutation. The delivered opt-in `dry-run` overlay (`TASK-02.6.5`..`02.6.7`, accepted ADR-0004) adds admission-chain feedback, with synthetic names/hash/UID and the operator's API identity; errors/timeouts fall back to template. Custom controller resources receive no early check, and arbitrary owner ancestry is not resolved. Pod admission evaluates actual Pod create requests. Existing Pods receive bounded continuous assessment (`HU-02.5`); partial coverage stays Unknown. The operating procedure and responsibility boundaries are in `docs/USER-GUIDE.md`, section 11, and `docs/RUNBOOK-COMPLIANCE.md`.
 - Same namespace exclusions as the Pod webhooks (the operator namespace and `cert-manager` can never be held up by it).
 
-## CI change-control gate (`hack/ci/check-early-warnings.sh`)
+## Dry-run fidelity (ADR-0004, `dryrun.go`, `early_dryrun.go`)
 
-**Dry-run fidelity (ADR-0004, `dryrun.go`, `early_dryrun.go`).** The Pod is created only in `APIDryRunner.DryRun`, always with `client.DryRunAll` (`TestPodsAreOnlyCreatedAsDryRuns` pins that the only files calling `Create` are that one and the HPA controller). It adds only what the template evaluation did not report: our own denial after mutation (rejects only in `enforce`), third-party denials and warnings (never reject). Any error or timeout (2s) falls back to the template result. `test/manifests` pins the safeguard identity against what Kustomize deploys and that `config/rbac` never grants `create pods`; the E2E `dryrun_fidelity_test.go` installs the overlay with `make deploy-dry-run`, simulates a root sidecar with a `MutatingAdmissionPolicy` and restores the default install afterwards.
+The Pod is created only in `APIDryRunner.DryRun`, always with `client.DryRunAll` (`TestPodsAreOnlyCreatedAsDryRuns` pins that the only files calling `Create` are that one and the HPA controller). It adds only what the template evaluation did not report: our own denial after mutation (rejects only in `enforce`), third-party denials and warnings (never reject). Any error or timeout (2s) falls back to the template result. `test/manifests` pins the safeguard identity against what Kustomize deploys and that `config/rbac` never grants `create pods`; the E2E `dryrun_fidelity_test.go` installs the overlay with `make deploy-dry-run`, simulates a root sidecar with a `MutatingAdmissionPolicy` and restores the default install afterwards.
+
+## CI change-control gate (`hack/ci/check-early-warnings.sh`)
 
 Runs `kubectl apply --dry-run=server` and fails on `Warning: [early]` lines or on an operator rejection (exit codes 0/1/2/3 in the script header and the user guide). Because the early validation fails open, it first checks the operator Deployment has a ready replica and fails with 3 otherwise: a gate that passes while the operator is down verifies nothing. `--allow N` supports gradual adoption. `test/ci` runs it against a fake `kubectl`; the test reads the script on purpose, because `go test` does not track files that only `bash` opens and would serve a cached pass after the script changed.
 
@@ -490,6 +520,8 @@ Reference: https://github.com/kubernetes/community/blob/master/contributors/deve
 
 ## Distribution
 
+> Not generated yet: `dist/install.yaml` and `dist/chart/` do not exist in the repository. The commands below are the intended flow; run them and commit the result when packaging is tackled.
+
 ### YAML bundle (Kustomize)
 
 ```bash
@@ -510,15 +542,16 @@ make helm-status / helm-uninstall / helm-rollback
 
 If webhooks are added after initial chart generation: backup `values.yaml`, re-run `kubebuilder edit --plugins=helm/v2-alpha --force`, restore customisations.
 
-## Docs, Architecture Governance & Agile Backlog (`../0.docs/`)
+## Docs, Architecture Governance & Agile Backlog
 
-- `../0.docs/README.md` — Governance hub, agile taxonomy (Epics, Features, Enablers, HUs, Tasks), and DoD rules
-- `../0.docs/principles/PRIN-001-principios-de-arquitectura-y-cumplimiento.md` — Kube-native principles, Go design patterns & ISO 9001/27001 compliance
-- `../0.docs/reviews/REV-001-initial-maturity-and-iso-gap-analysis.md` — ISO 9001, ISO 27001 & Service Mesh gap analysis
-- `../0.docs/plans/PLAN-001-production-maturity-and-mesh-alignment.md` — Master architecture & phased evolution plan
-- `../0.docs/backlog/BACKLOG.md` — Master Scrum backlog & status tracker (`EPIC-01` through `EPIC-04`)
-- `../0.docs/bitacora/README.md` — Session changelog & handoff notes
-- `docs/adrs/0002-webhook-failure-policy-fail.md` — Why webhooks use `failurePolicy: fail`
+Planning and governance documents live **outside this repository** (a sibling `0.docs/` folder kept on another machine; it is not versioned here). The identifiers used in code, ADRs and docs (`EPIC-`, `HU-`, `ENAB-`, `TASK-`, `PRE-`, `PLAN-`) refer to that backlog; do not look for them in this repo. When a change needs one of them and it is not available, say so instead of inventing it.
+
+Inside the repository:
+
+- `docs/adrs/` — Architecture Decision Records (0001 record decisions, 0002 webhook `failurePolicy: fail`, 0003 early validation fails open, 0004 dry-run fidelity, 0005 canonical decision contract)
+- `docs/USER-GUIDE.md` — Technical guide: installation, policy model, adoption, operations
+- `docs/RUNBOOK-COMPLIANCE.md` — Continuous compliance runbook
+- `docs/GOOD-PRACTICES-EVIDENCE.md` and `docs/evidence/` — Design basis, source ledger and verification records
 - `docs/blog/01-designing-platform-contracts-with-crds.md` — Design philosophy
 
 ## References

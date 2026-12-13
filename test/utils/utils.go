@@ -30,8 +30,9 @@ const (
 	certmanagerVersion = "v1.19.3"
 	certmanagerURLTmpl = "https://github.com/cert-manager/cert-manager/releases/download/%s/cert-manager.yaml"
 
-	defaultKindBinary  = "kind"
-	defaultKindCluster = "kind"
+	defaultKindBinary    = "kind"
+	defaultKindCluster   = "kind"
+	defaultContainerTool = "docker"
 )
 
 func warnError(err error) {
@@ -132,19 +133,42 @@ func IsCertManagerCRDsInstalled() bool {
 	return false
 }
 
-// LoadImageToKindClusterWithName loads a local docker image to the kind cluster
+// LoadImageToKindClusterWithName loads a local image to the kind cluster.
+//
+// It goes through an image archive instead of `kind load docker-image`, because that
+// subcommand shells out to the `docker` binary and fails when the engine is Podman. The
+// engine is CONTAINER_TOOL (docker by default, exported by the Makefile).
 func LoadImageToKindClusterWithName(name string) error {
 	cluster := defaultKindCluster
 	if v, ok := os.LookupEnv("KIND_CLUSTER"); ok {
 		cluster = v
 	}
-	kindOptions := []string{"load", "docker-image", name, "--name", cluster}
 	kindBinary := defaultKindBinary
 	if v, ok := os.LookupEnv("KIND"); ok {
 		kindBinary = v
 	}
-	cmd := exec.Command(kindBinary, kindOptions...)
-	_, err := Run(cmd)
+	engine := defaultContainerTool
+	if v, ok := os.LookupEnv("CONTAINER_TOOL"); ok && v != "" {
+		engine = v
+	}
+
+	dir, err := os.MkdirTemp("", "kind-image-")
+	if err != nil {
+		return fmt.Errorf("creating a temporary directory for the image archive: %w", err)
+	}
+	defer func() { _ = os.RemoveAll(dir) }()
+	archive := filepath.Join(dir, "image.tar")
+
+	saveArgs := []string{"save", "-o", archive, name}
+	if engine == "podman" {
+		// Podman saves OCI archives by default; Kind imports Docker archives.
+		saveArgs = []string{"save", "--format", "docker-archive", "-o", archive, name}
+	}
+	if _, err := Run(exec.Command(engine, saveArgs...)); err != nil {
+		return err
+	}
+
+	_, err = Run(exec.Command(kindBinary, "load", "image-archive", archive, "--name", cluster))
 	return err
 }
 

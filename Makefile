@@ -8,11 +8,17 @@ else
 GOBIN=$(shell go env GOBIN)
 endif
 
-# CONTAINER_TOOL defines the container tool to be used for building images.
-# Be aware that the target commands are only tested with Docker which is
-# scaffolded by default. However, you might want to replace it to use other
-# tools. (i.e. podman)
+# CONTAINER_TOOL defines the container tool used to build images and to run Kind:
+# `docker` (default) or `podman` (`make test-e2e CONTAINER_TOOL=podman`).
+# It is exported so the e2e suite (test/utils) loads images with the same engine, and
+# with podman Kind is told to use its podman provider. Podman needs cgroups v2 and
+# either a rootful engine (Windows/macOS: `podman machine init --rootful`; Linux: run
+# with sudo) or, on Linux, rootless with cgroup delegation (see the Kind rootless guide).
 CONTAINER_TOOL ?= docker
+export CONTAINER_TOOL
+ifeq ($(CONTAINER_TOOL),podman)
+export KIND_EXPERIMENTAL_PROVIDER = podman
+endif
 
 # Setting SHELL to bash allows bash commands to be executed by recipes.
 # Options are set to exit when a recipe line exits non-zero or a piped command fails.
@@ -82,7 +88,7 @@ E2E_ENV = KUBECONFIG="$(E2E_KUBECONFIG)" KIND="$(KIND)" KIND_CLUSTER="$(KIND_CLU
 
 .PHONY: setup-test-e2e
 setup-test-e2e: kind ## Set up an isolated multi-node Kind cluster for e2e tests if it does not exist
-	@docker info >/dev/null 2>&1 || { echo "Docker is not running. Start Docker Desktop first."; exit 1; }
+	@$(CONTAINER_TOOL) info >/dev/null 2>&1 || { echo "$(CONTAINER_TOOL) is not running. Start Docker Desktop (or the podman machine) first."; exit 1; }
 	@case "$$("$(KIND)" get clusters 2>/dev/null)" in \
 		*"$(KIND_CLUSTER)"*) \
 			echo "Kind cluster '$(KIND_CLUSTER)' already exists. Refreshing $(E2E_KUBECONFIG)."; \

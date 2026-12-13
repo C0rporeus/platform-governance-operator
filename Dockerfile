@@ -1,5 +1,6 @@
 # Build the manager binary
-FROM golang:1.25 AS builder
+# Fully qualified so it builds with Docker, Podman and Buildah alike (Podman does not assume Docker Hub).
+FROM docker.io/library/golang:1.25 AS builder
 ARG TARGETOS
 ARG TARGETARCH
 

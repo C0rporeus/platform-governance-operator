@@ -1,0 +1,22 @@
+# Line endings are a property of the repository, not of each machine's core.autocrlf.
+# Everything that is text is stored AND checked out with LF on Windows, macOS and Linux.
+# (A CRLF Makefile, shell script or Dockerfile does not run on Linux or in the container;
+# CRLF in go.sum or Go sources breaks `go mod tidy -diff` and `gofmt` checks.)
+* text=auto eol=lf
+
+# Be explicit for the files where a wrong ending is a hard failure.
+Makefile      text eol=lf
+Dockerfile    text eol=lf
+*.sh          text eol=lf
+*.py          text eol=lf
+*.go          text eol=lf diff=golang
+go.mod        text eol=lf
+go.sum        text eol=lf
+*.yaml        text eol=lf
+*.yml         text eol=lf
+
+# Generated files: keep them out of review diffs and make conflicts resolve by regeneration.
+zz_generated.*.go linguist-generated=true
+config/crd/bases/*.yaml linguist-generated=true
+config/rbac/role.yaml linguist-generated=true
+config/webhook/manifests.yaml linguist-generated=true

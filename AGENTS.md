@@ -111,6 +111,14 @@ go test ./test/integration/...   # Integration tests only (envtest + black-box)
 go test ./internal/webhook/...   # Webhook handler tests only
 ```
 
+### Platform and container engine
+
+The repository is developed on Windows, macOS and Linux, so nothing may depend on one machine's Git configuration:
+
+- **Line endings are LF everywhere**, enforced by `.gitattributes` (`* text=auto eol=lf`) and `.editorconfig`, regardless of `core.autocrlf`. A CRLF `Makefile`, shell script or `Dockerfile` fails on Linux and in the image, and CRLF in `go.sum` or Go sources breaks `go mod tidy -diff` and `gofmt` locally. After changing `.gitattributes`, run `git add --renormalize . && git reset`.
+- **Container engine:** `CONTAINER_TOOL=docker` (default) or `podman`, e.g. `make test-e2e CONTAINER_TOOL=podman`. The Makefile exports it, selects Kind's podman provider, and the e2e suite loads images through `<engine> save` + `kind load image-archive` (`kind load docker-image` hard-codes `docker`). Podman needs cgroups v2 and a rootful engine (or rootless with cgroup delegation on Linux).
+- **`make test` needs Linux or macOS**: envtest has no Windows control-plane binaries. On Windows run it inside WSL.
+
 ### Test layer architecture
 
 | Layer | Location | Tools | Tests |

@@ -10,7 +10,7 @@ A **Kubernetes Operator** that enforces platform governance through four Custom 
 - **Group:** `core.platform.f3nr1r.io`
 - **API Version:** `v1alpha1`
 - **Module:** `github.com/f3nr1r/platform-governance-operator`
-- **Go:** 1.25.0 minimum in `go.mod` (CI matrix: `1.25` + `stable`; local dev verified on 1.27.3) | **controller-runtime:** v0.23.1 | **k8s.io/api:** v0.35.0
+- **Go:** 1.26.0 minimum in `go.mod` (CI matrix: `1.26` + `stable`; local dev verified on 1.27.5). The minimum is 1.26 because the dependency versions that fix reachable vulnerabilities (`x/net`, OpenTelemetry) require it; Go 1.25 no longer gets security fixes. A dependency bump that raises the `go` line also changes what `golangci-lint` modernize suggests (`new(expr)` needs 1.26) | **controller-runtime:** v0.23.1 | **k8s.io/api:** v0.35.0
 
 ## Repository Structure
 
@@ -164,9 +164,9 @@ A single workflow, `ci.yml`, on push to `main`, pull requests to `main`, manual 
 |---|---|
 | `verify` | `go mod tidy -diff`; `make manifests generate fmt` leaves no diff (CRDs, RBAC, webhook manifests and deepcopy are committed); `config/default` and `config/dry-run` render with the pinned Kustomize |
 | `lint` | `make lint` (golangci-lint with the custom `logcheck` plugin) |
-| `test` | `make test` on Go `1.25` (the minimum in `go.mod`) and `stable`; coverage kept as an artifact |
+| `test` | `make test` on Go `1.26` (the minimum in `go.mod`) and `stable`; coverage kept as an artifact |
 | `image` | `make docker-build` (the Dockerfile compiles; nothing is pushed) |
-| `vulncheck` | `govulncheck ./...`; **not** in the gate, so a new advisory never blocks an unrelated PR |
+| `vulncheck` | `make vulncheck` (govulncheck pinned in the Makefile) on the newest stable Go, because the standard library is scanned too and an older patch reports advisories a newer one fixes; **not** in the gate, so a new advisory never blocks an unrelated PR. Also runs weekly |
 | `e2e` | `make test-e2e` on Kind (pinned `KIND_VERSION`); runs only after `verify`, `lint`, `test` and `image` pass; exports cluster logs on failure |
 | `gate` | Fails if any required job failed, was cancelled or skipped |
 

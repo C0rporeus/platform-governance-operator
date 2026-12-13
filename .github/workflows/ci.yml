@@ -67,7 +67,7 @@ jobs:
       - run: make lint
 
   # Unit, webhook, policy, manifest-invariant, CI-gate and envtest integration suites.
-  # 1.25 is the minimum declared in go.mod; `stable` catches what the next release breaks.
+  # 1.26 is the minimum declared in go.mod; `stable` catches what the next release breaks.
   test:
     name: Test (Go ${{ matrix.go }})
     if: github.event_name != 'schedule'
@@ -76,7 +76,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        go: ['1.25', 'stable']
+        go: ['1.26', 'stable']
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-go@v5
@@ -104,6 +104,8 @@ jobs:
 
   # Reachable vulnerabilities in the dependencies and the standard library.
   # Not part of the gate: an advisory published today must not block an unrelated pull request.
+  # The standard library is scanned too, so this uses the newest Go patch release (not the
+  # `go` line of go.mod, which is only the minimum: Go 1.26.0 itself reports fixed advisories).
   vulncheck:
     name: Vulnerability scan
     runs-on: ubuntu-latest
@@ -112,10 +114,10 @@ jobs:
       - uses: actions/checkout@v4
       - uses: actions/setup-go@v5
         with:
-          go-version-file: go.mod
-      - run: |
-          go install golang.org/x/vuln/cmd/govulncheck@latest
-          govulncheck ./...
+          go-version: stable
+          check-latest: true
+      # govulncheck is pinned in the Makefile (GOVULNCHECK_VERSION), the same one used locally.
+      - run: make vulncheck
 
   # Disposable multi-node Kind cluster with the Pod webhooks failing closed (see AGENTS.md).
   # Kind is the version pinned in the Makefile (KIND_VERSION), the same one used locally.

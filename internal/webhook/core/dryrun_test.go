@@ -17,7 +17,6 @@ import (
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/runtime/schema"
 	"k8s.io/client-go/tools/record"
-	"k8s.io/utils/ptr"
 	"sigs.k8s.io/controller-runtime/pkg/client/fake"
 	"sigs.k8s.io/controller-runtime/pkg/webhook/admission"
 
@@ -39,7 +38,7 @@ func (f *fakeRunner) DryRun(_ context.Context, pod *corev1.Pod) (DryRunVerdict, 
 
 func compliantSpec() corev1.PodSpec {
 	return corev1.PodSpec{Containers: []corev1.Container{{
-		Name: "app", Image: "app:1", SecurityContext: &corev1.SecurityContext{RunAsNonRoot: ptr.To(true)},
+		Name: "app", Image: "app:1", SecurityContext: &corev1.SecurityContext{RunAsNonRoot: new(true)},
 	}}}
 }
 

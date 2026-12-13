@@ -36,7 +36,6 @@ import (
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/runtime"
 	"k8s.io/client-go/tools/record"
-	"k8s.io/utils/ptr"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 	"sigs.k8s.io/controller-runtime/pkg/client/fake"
 	"sigs.k8s.io/controller-runtime/pkg/client/interceptor"
@@ -101,7 +100,7 @@ func workloadRequest(t *testing.T, op admissionv1.Operation, kind string, obj an
 		r.OldObject = runtime.RawExtension{Raw: oldRaw}
 	}
 	if opts.dryRun {
-		r.DryRun = ptr.To(true)
+		r.DryRun = new(true)
 	}
 	return admission.Request{AdmissionRequest: r}
 }
@@ -162,7 +161,7 @@ func TestWorkloadValidatorAdmitsCompliantTemplatesQuietly(t *testing.T) {
 	for _, mode := range []EarlyValidationMode{EarlyValidationWarn, EarlyValidationEnforce} {
 		v := newWorkloadValidator(t, mode, record.NewFakeRecorder(10), rootBaseline())
 		compliant := corev1.PodSpec{
-			SecurityContext: &corev1.PodSecurityContext{RunAsNonRoot: ptr.To(true)},
+			SecurityContext: &corev1.PodSecurityContext{RunAsNonRoot: new(true)},
 			Containers:      []corev1.Container{{Name: "app", Image: "nginx:1"}},
 		}
 		resp := v.Handle(context.Background(), workloadRequest(t, admissionv1.Create, "StatefulSet",
@@ -221,7 +220,7 @@ func TestWorkloadValidatorEvaluatesOnlyWhenThePodTemplateChanges(t *testing.T) {
 	t.Run("scaling and controller annotations on a violating workload stay reconcilable", func(t *testing.T) {
 		t.Parallel()
 		updated := legacy.DeepCopy()
-		updated.Spec.Replicas = ptr.To(int32(5))
+		updated.Spec.Replicas = new(int32(5))
 		updated.Annotations = map[string]string{"deployment.kubernetes.io/revision": "7"}
 		updated.Labels = map[string]string{"owner": "team-a"}
 		resp := v.Handle(ctx, workloadRequest(t, admissionv1.Update, "Deployment", updated, workloadRequestOpts{old: legacy}))
@@ -470,29 +469,29 @@ func TestEarlyValidationAndPodAdmissionAgree(t *testing.T) {
 			EnforcementAction:           platformv1alpha1.EnforcementActionEnforce,
 			RunAsNonRoot:                true,
 			ReadOnlyRootFilesystem:      true,
-			DisallowPrivilegeEscalation: ptr.To(true),
-			DisallowPrivileged:          ptr.To(true),
-			RequireDropAllCapabilities:  ptr.To(true),
-			RequireSeccompProfile:       ptr.To(true),
-			DisallowHostNamespaces:      ptr.To(true),
-			DisallowHostPathVolumes:     ptr.To(true),
-			DisallowLatestTag:           ptr.To(true),
-			RequireImageDigest:          ptr.To(true),
+			DisallowPrivilegeEscalation: new(true),
+			DisallowPrivileged:          new(true),
+			RequireDropAllCapabilities:  new(true),
+			RequireSeccompProfile:       new(true),
+			DisallowHostNamespaces:      new(true),
+			DisallowHostPathVolumes:     new(true),
+			DisallowLatestTag:           new(true),
+			RequireImageDigest:          new(true),
 			AllowedRegistries:           []string{"registry.example.com/"},
 		},
 	}
 	compliant := func() corev1.PodSpec {
 		return corev1.PodSpec{
 			SecurityContext: &corev1.PodSecurityContext{
-				RunAsNonRoot:   ptr.To(true),
+				RunAsNonRoot:   new(true),
 				SeccompProfile: &corev1.SeccompProfile{Type: corev1.SeccompProfileTypeRuntimeDefault},
 			},
 			Containers: []corev1.Container{{
 				Name:  "app",
 				Image: "registry.example.com/app@" + digest,
 				SecurityContext: &corev1.SecurityContext{
-					AllowPrivilegeEscalation: ptr.To(false),
-					ReadOnlyRootFilesystem:   ptr.To(true),
+					AllowPrivilegeEscalation: new(false),
+					ReadOnlyRootFilesystem:   new(true),
 					Capabilities:             &corev1.Capabilities{Drop: []corev1.Capability{"ALL"}},
 				},
 			}},
@@ -500,12 +499,12 @@ func TestEarlyValidationAndPodAdmissionAgree(t *testing.T) {
 	}
 	mutations := map[string]func(*corev1.PodSpec){
 		"compliant":       func(*corev1.PodSpec) {},
-		"runs as root":    func(s *corev1.PodSpec) { s.SecurityContext.RunAsNonRoot = ptr.To(false) },
-		"writable rootfs": func(s *corev1.PodSpec) { s.Containers[0].SecurityContext.ReadOnlyRootFilesystem = ptr.To(false) },
+		"runs as root":    func(s *corev1.PodSpec) { s.SecurityContext.RunAsNonRoot = new(false) },
+		"writable rootfs": func(s *corev1.PodSpec) { s.Containers[0].SecurityContext.ReadOnlyRootFilesystem = new(false) },
 		"privilege escalation": func(s *corev1.PodSpec) {
-			s.Containers[0].SecurityContext.AllowPrivilegeEscalation = ptr.To(true)
+			s.Containers[0].SecurityContext.AllowPrivilegeEscalation = new(true)
 		},
-		"privileged":         func(s *corev1.PodSpec) { s.Containers[0].SecurityContext.Privileged = ptr.To(true) },
+		"privileged":         func(s *corev1.PodSpec) { s.Containers[0].SecurityContext.Privileged = new(true) },
 		"capabilities kept":  func(s *corev1.PodSpec) { s.Containers[0].SecurityContext.Capabilities.Drop = nil },
 		"no seccomp profile": func(s *corev1.PodSpec) { s.SecurityContext.SeccompProfile = nil },
 		"host network":       func(s *corev1.PodSpec) { s.HostNetwork = true },
@@ -520,7 +519,7 @@ func TestEarlyValidationAndPodAdmissionAgree(t *testing.T) {
 		},
 		"several violations at once": func(s *corev1.PodSpec) {
 			s.HostNetwork = true
-			s.Containers[0].SecurityContext.Privileged = ptr.To(true)
+			s.Containers[0].SecurityContext.Privileged = new(true)
 			s.Containers[0].Image = "nginx:latest"
 		},
 	}
@@ -602,7 +601,7 @@ func TestWorkloadValidatorCoversDaemonSetsJobsAndCronJobs(t *testing.T) {
 	t.Parallel()
 	violating := violatingPod().Spec
 	compliant := corev1.PodSpec{
-		SecurityContext: &corev1.PodSecurityContext{RunAsNonRoot: ptr.To(true)},
+		SecurityContext: &corev1.PodSecurityContext{RunAsNonRoot: new(true)},
 		Containers:      []corev1.Container{{Name: "app", Image: "nginx:1"}},
 	}
 	builders := map[string]func(string, corev1.PodSpec) any{
@@ -635,7 +634,7 @@ func TestWorkloadValidatorOnlyEvaluatesCronJobsWhenTheirJobTemplateChanges(t *te
 	legacy := cronJobOf("nightly", violatingPod().Spec)
 
 	suspended := legacy.DeepCopy()
-	suspended.Spec.Suspend = ptr.To(true)
+	suspended.Spec.Suspend = new(true)
 	suspended.Spec.Schedule = "30 2 * * *"
 	resp := v.Handle(ctx, workloadRequest(t, admissionv1.Update, "CronJob", suspended, workloadRequestOpts{old: legacy}))
 	if !resp.Allowed {

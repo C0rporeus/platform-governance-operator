@@ -141,7 +141,7 @@ metadata:
 ## Getting Started
 
 ### Prerequisites
-- go version v1.25+ (see `go` in `go.mod`; CI also runs the latest stable release).
+- go version v1.26+ (see `go` in `go.mod`; CI also runs the latest stable release). Go 1.25 is no longer supported: it stopped receiving security fixes and the patched dependency versions require Go 1.26.
 - docker version 17.03+.
 - Kubernetes **1.30+** (minimum supported; CRD CEL validation rules and validation ratcheting). `kubectl` compatible with your cluster. The operator uses `apiextensions.k8s.io/v1` CRDs and `admissionregistration.k8s.io/v1` webhooks; integration tests run against Kubernetes 1.35 (`envtest`).
 - Access to a Kubernetes cluster (e.g., kind, k3d).

@@ -8,30 +8,28 @@ import (
 	platformv1alpha1 "github.com/f3nr1r/platform-governance-operator/api/v1alpha1"
 )
 
-func boolPtr(value bool) *bool { return &value }
-
 func TestPSSRulesEvaluateContainers(t *testing.T) {
 	t.Parallel()
 
 	baseline := &platformv1alpha1.SecurityBaseline{}
-	baseline.Spec.DisallowPrivilegeEscalation = boolPtr(true)
-	baseline.Spec.DisallowPrivileged = boolPtr(true)
-	baseline.Spec.RequireDropAllCapabilities = boolPtr(true)
+	baseline.Spec.DisallowPrivilegeEscalation = new(true)
+	baseline.Spec.DisallowPrivileged = new(true)
+	baseline.Spec.RequireDropAllCapabilities = new(true)
 	baseline.Spec.AllowedCapabilities = []corev1.Capability{"NET_BIND_SERVICE"}
-	baseline.Spec.RequireSeccompProfile = boolPtr(true)
+	baseline.Spec.RequireSeccompProfile = new(true)
 
 	pod := &corev1.Pod{Spec: corev1.PodSpec{Containers: []corev1.Container{{
 		Name: "app",
 		SecurityContext: &corev1.SecurityContext{
-			AllowPrivilegeEscalation: boolPtr(false),
-			Privileged:               boolPtr(false),
+			AllowPrivilegeEscalation: new(false),
+			Privileged:               new(false),
 			Capabilities:             &corev1.Capabilities{Drop: []corev1.Capability{"ALL"}, Add: []corev1.Capability{"NET_BIND_SERVICE"}},
 		},
 	}}, InitContainers: []corev1.Container{{Name: "init"}}, EphemeralContainers: []corev1.EphemeralContainer{{EphemeralContainerCommon: corev1.EphemeralContainerCommon{
 		Name: "debug",
 		SecurityContext: &corev1.SecurityContext{
-			AllowPrivilegeEscalation: boolPtr(true),
-			Privileged:               boolPtr(true),
+			AllowPrivilegeEscalation: new(true),
+			Privileged:               new(true),
 			Capabilities:             &corev1.Capabilities{Add: []corev1.Capability{"SYS_ADMIN"}},
 		},
 	}}}}}
@@ -63,7 +61,7 @@ func TestSeccompProfileInheritsPodProfile(t *testing.T) {
 		InitContainers:  []corev1.Container{{Name: "init"}},
 	}}
 	baseline := &platformv1alpha1.SecurityBaseline{}
-	baseline.Spec.RequireSeccompProfile = boolPtr(true)
+	baseline.Spec.RequireSeccompProfile = new(true)
 	if violations := (&SeccompProfileRule{}).Evaluate(pod, baseline); len(violations) != 0 {
 		t.Fatalf("expected Pod-level seccomp profile to be inherited; got %#v", violations)
 	}
@@ -72,8 +70,8 @@ func TestSeccompProfileInheritsPodProfile(t *testing.T) {
 func TestHostIsolationRules(t *testing.T) {
 	t.Parallel()
 	baseline := &platformv1alpha1.SecurityBaseline{}
-	baseline.Spec.DisallowHostNamespaces = boolPtr(true)
-	baseline.Spec.DisallowHostPathVolumes = boolPtr(true)
+	baseline.Spec.DisallowHostNamespaces = new(true)
+	baseline.Spec.DisallowHostPathVolumes = new(true)
 	pod := &corev1.Pod{Spec: corev1.PodSpec{
 		HostNetwork: true,
 		HostPID:     true,
@@ -111,8 +109,8 @@ func TestSupplyChainRule(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			baseline := &platformv1alpha1.SecurityBaseline{}
-			baseline.Spec.DisallowLatestTag = boolPtr(true)
-			baseline.Spec.RequireImageDigest = boolPtr(tt.requireDigest)
+			baseline.Spec.DisallowLatestTag = new(true)
+			baseline.Spec.RequireImageDigest = new(tt.requireDigest)
 			baseline.Spec.AllowedRegistries = tt.allowed
 			pod := &corev1.Pod{Spec: corev1.PodSpec{Containers: []corev1.Container{{Name: "app", Image: tt.image}}}}
 			got := EvaluateSecurityBaseline(pod, baseline)
@@ -136,8 +134,8 @@ func TestParseImageReference(t *testing.T) {
 
 func BenchmarkSupplyChainRule(b *testing.B) {
 	baseline := &platformv1alpha1.SecurityBaseline{}
-	baseline.Spec.DisallowLatestTag = boolPtr(true)
-	baseline.Spec.RequireImageDigest = boolPtr(true)
+	baseline.Spec.DisallowLatestTag = new(true)
+	baseline.Spec.RequireImageDigest = new(true)
 	baseline.Spec.AllowedRegistries = []string{"registry.example.com/team"}
 	pod := &corev1.Pod{Spec: corev1.PodSpec{Containers: []corev1.Container{
 		{Name: "app", Image: "registry.example.com/team/app@sha256:0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef"},

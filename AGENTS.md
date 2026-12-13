@@ -150,11 +150,19 @@ make undeploy     # Remove controller deployment
 
 ### CI (`.github/workflows/`)
 
-All workflows run on push and pull request.
+A single workflow, `ci.yml`, on push to `main`, pull requests to `main`, manual dispatch and a weekly schedule (only the vulnerability scan runs on the schedule). Jobs are ordered by cost; branch protection should require only the `CI gate` check.
 
-- `ci.yml`: `lint` (parallel) + `test` (parallel) → `build` (requires both)
-- `lint.yml`, `test.yml`: standalone runs of the same lint and test jobs (they duplicate the ones in `ci.yml`)
-- `test-e2e.yml`: the e2e suite on Kind; it is independent of `ci.yml`, so `build` does not wait for it
+| Job | What it checks |
+|---|---|
+| `verify` | `go mod tidy -diff`; `make manifests generate fmt` leaves no diff (CRDs, RBAC, webhook manifests and deepcopy are committed); `config/default` and `config/dry-run` render with the pinned Kustomize |
+| `lint` | `make lint` (golangci-lint with the custom `logcheck` plugin) |
+| `test` | `make test` on Go `1.25` (the minimum in `go.mod`) and `stable`; coverage kept as an artifact |
+| `image` | `make docker-build` (the Dockerfile compiles; nothing is pushed) |
+| `vulncheck` | `govulncheck ./...`; **not** in the gate, so a new advisory never blocks an unrelated PR |
+| `e2e` | `make test-e2e` on Kind (pinned `KIND_VERSION`); runs only after `verify`, `lint`, `test` and `image` pass; exports cluster logs on failure |
+| `gate` | Fails if any required job failed, was cancelled or skipped |
+
+`.github/dependabot.yml` updates the Actions and Go modules weekly (Kubernetes and OpenTelemetry modules are grouped because they move together). Actions are pinned by major tag, not by commit SHA.
 
 ## Architecture
 

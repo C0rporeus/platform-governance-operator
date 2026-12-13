@@ -1,51 +1,160 @@
 name: CI
 
+# One pipeline, ordered by cost: static checks first, the e2e suite last and only
+# when the rest passed. Branch protection should require the single `CI gate` check.
+
 on:
   push:
-    branches:
-      - main
+    branches: [main]
   pull_request:
-    branches:
-      - main
+    branches: [main]
+  workflow_dispatch:
+  schedule:
+    # Weekly: a new advisory can land without any change in this repository.
+    - cron: '17 5 * * 1'
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
+  # Fast, static: the committed generated files and manifests match their sources.
+  verify:
+    name: Verify generated files and manifests
+    if: github.event_name != 'schedule'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+
+      - name: go.mod and go.sum are tidy
+        run: go mod tidy -diff
+
+      - name: Regenerate CRDs, RBAC, webhooks and deepcopy
+        run: make manifests generate fmt
+
+      - name: Generated files are committed
+        run: |
+          git status --porcelain
+          test -z "$(git status --porcelain)" || {
+            echo "::error::Generated files differ from the committed ones. Run 'make manifests generate fmt' and commit the result."
+            git --no-pager diff --stat
+            exit 1
+          }
+
+      - name: Kustomize overlays render
+        run: |
+          make kustomize
+          bin/kustomize build config/default > /dev/null
+          bin/kustomize build config/dry-run > /dev/null
+
   lint:
     name: Lint
+    if: github.event_name != 'schedule'
     runs-on: ubuntu-latest
+    timeout-minutes: 15
     steps:
       - uses: actions/checkout@v4
-      - name: Setup Go
-        uses: actions/setup-go@v5
+      - uses: actions/setup-go@v5
         with:
-          go-version-file: 'go.mod'
-      - name: golangci-lint
-        run: make lint
+          go-version-file: go.mod
+      - run: make lint
 
+  # Unit, webhook, policy, manifest-invariant, CI-gate and envtest integration suites.
+  # 1.25 is the minimum declared in go.mod; `stable` catches what the next release breaks.
   test:
-    name: Test
+    name: Test (Go ${{ matrix.go }})
+    if: github.event_name != 'schedule'
     runs-on: ubuntu-latest
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        go: ['1.25', 'stable']
     steps:
       - uses: actions/checkout@v4
-      - name: Setup Go
-        uses: actions/setup-go@v5
+      - uses: actions/setup-go@v5
         with:
-          go-version-file: 'go.mod'
-      - name: Fetch kubebuilder envtest tools
-        run: |
-          go install sigs.k8s.io/controller-runtime/tools/setup-envtest@latest
-          setup-envtest use latest
-      - name: Run Tests
-        run: make test
+          go-version: ${{ matrix.go }}
+      # `make test` downloads the envtest binaries itself, pinned to the k8s.io/api version.
+      - run: make test
+      - name: Keep the coverage profile
+        if: matrix.go == 'stable'
+        uses: actions/upload-artifact@v4
+        with:
+          name: coverage
+          path: cover.out
+          if-no-files-found: warn
 
-  build:
-    name: Build
+  # The image is what ships: build it, do not push it.
+  image:
+    name: Image builds
+    if: github.event_name != 'schedule'
     runs-on: ubuntu-latest
-    needs: [lint, test]
+    timeout-minutes: 15
     steps:
       - uses: actions/checkout@v4
-      - name: Setup Go
-        uses: actions/setup-go@v5
+      - run: make docker-build IMG=platform-governance-operator:ci
+
+  # Reachable vulnerabilities in the dependencies and the standard library.
+  # Not part of the gate: an advisory published today must not block an unrelated pull request.
+  vulncheck:
+    name: Vulnerability scan
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
         with:
-          go-version-file: 'go.mod'
-      - name: Build Manager
-        run: make build
+          go-version-file: go.mod
+      - run: |
+          go install golang.org/x/vuln/cmd/govulncheck@latest
+          govulncheck ./...
+
+  # Disposable multi-node Kind cluster with the Pod webhooks failing closed (see AGENTS.md).
+  # Kind is the version pinned in the Makefile (KIND_VERSION), the same one used locally.
+  e2e:
+    name: E2E (Kind)
+    if: github.event_name != 'schedule'
+    needs: [verify, lint, test, image]
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+
+      # Keep the cluster so its logs can be exported when the suite fails.
+      - name: Run the e2e suite
+        run: make test-e2e E2E_KEEP=true
+
+      - name: Export cluster logs
+        if: failure()
+        run: bin/kind export logs ./kind-logs --name platform-governance-operator-test-e2e
+
+      - name: Upload cluster logs
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: kind-logs
+          path: kind-logs
+          if-no-files-found: warn
+
+  # The one check branch protection needs: it fails if any required job failed or was skipped.
+  gate:
+    name: CI gate
+    if: always() && github.event_name != 'schedule'
+    needs: [verify, lint, test, image, e2e]
+    runs-on: ubuntu-latest
+    steps:
+      - name: Every required job succeeded
+        run: |
+          echo '${{ toJSON(needs) }}'
+          test "${{ contains(needs.*.result, 'failure') || contains(needs.*.result, 'cancelled') || contains(needs.*.result, 'skipped') }}" = "false"

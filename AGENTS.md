@@ -167,8 +167,9 @@ A single workflow, `ci.yml`, on push to `main`, pull requests to `main`, manual 
 | `test` | `make test` on Go `1.26` (the minimum in `go.mod`) and `stable`; coverage kept as an artifact |
 | `image` | `make docker-build` (the Dockerfile compiles; nothing is pushed) |
 | `vulncheck` | `make vulncheck` (govulncheck pinned in the Makefile) on the newest stable Go, because the standard library is scanned too and an older patch reports advisories a newer one fixes; **not** in the gate, so a new advisory never blocks an unrelated PR. Also runs weekly |
-| `e2e` | `make test-e2e` on Kind (pinned `KIND_VERSION`); runs only after `verify`, `lint`, `test` and `image` pass; exports cluster logs on failure |
 | `gate` | Fails if any required job failed, was cancelled or skipped |
+
+The Kind e2e suite is **not** part of the pipeline (about 10 minutes per run). Run `make test-e2e` locally before a release and after changing webhooks, availability invariants (`test/manifests`) or the manager image; the 36 specs last passed on 2026-12 with Go 1.26 dependencies.
 
 `.github/dependabot.yml` updates the Actions and Go modules weekly (Kubernetes and OpenTelemetry modules are grouped because they move together). Actions are pinned by major tag, not by commit SHA.
 

@@ -94,7 +94,3 @@ type TelemetryProfileList struct {
 	metav1.ListMeta `json:"metadata,omitempty"`
 	Items           []TelemetryProfile `json:"items"`
 }
-
-func init() {
-	SchemeBuilder.Register(&TelemetryProfile{}, &TelemetryProfileList{})
-}

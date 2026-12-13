@@ -79,7 +79,3 @@ type ClusterSecurityBaselineList struct {
 	metav1.ListMeta `json:"metadata,omitempty"`
 	Items           []ClusterSecurityBaseline `json:"items"`
 }
-
-func init() {
-	SchemeBuilder.Register(&ClusterSecurityBaseline{}, &ClusterSecurityBaselineList{})
-}

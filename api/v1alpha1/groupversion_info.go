@@ -20,8 +20,9 @@ limitations under the License.
 package v1alpha1
 
 import (
+	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
+	"k8s.io/apimachinery/pkg/runtime"
 	"k8s.io/apimachinery/pkg/runtime/schema"
-	"sigs.k8s.io/controller-runtime/pkg/scheme"
 )
 
 var (
@@ -29,8 +30,25 @@ var (
 	GroupVersion = schema.GroupVersion{Group: "core.platform.f3nr1r.io", Version: "v1alpha1"}
 
 	// SchemeBuilder is used to add go types to the GroupVersionKind scheme.
-	SchemeBuilder = &scheme.Builder{GroupVersion: GroupVersion}
+	//
+	// It is the apimachinery builder, so this package depends on nothing but apimachinery:
+	// controller-runtime's scheme.Builder is deprecated for API packages.
+	SchemeBuilder = runtime.NewSchemeBuilder(addKnownTypes)
 
 	// AddToScheme adds the types in this group-version to the given scheme.
 	AddToScheme = SchemeBuilder.AddToScheme
 )
+
+// addKnownTypes registers every kind of the group. A new root type (and its List) must be
+// added here: nothing else registers it, and TestAddToSchemeRegistersEveryKind fails if it
+// is forgotten.
+func addKnownTypes(scheme *runtime.Scheme) error {
+	scheme.AddKnownTypes(GroupVersion,
+		&SecurityBaseline{}, &SecurityBaselineList{},
+		&ClusterSecurityBaseline{}, &ClusterSecurityBaselineList{},
+		&WorkloadPolicy{}, &WorkloadPolicyList{},
+		&TelemetryProfile{}, &TelemetryProfileList{},
+	)
+	metav1.AddToGroupVersion(scheme, GroupVersion)
+	return nil
+}

@@ -159,7 +159,3 @@ type SecurityBaselineList struct {
 	metav1.ListMeta `json:"metadata,omitempty"`
 	Items           []SecurityBaseline `json:"items"`
 }
-
-func init() {
-	SchemeBuilder.Register(&SecurityBaseline{}, &SecurityBaselineList{})
-}

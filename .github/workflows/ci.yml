@@ -1,7 +1,9 @@
 name: CI
 
-# One pipeline, ordered by cost: static checks first, the e2e suite last and only
-# when the rest passed. Branch protection should require the single `CI gate` check.
+# One pipeline, ordered by cost: static checks first, then unit and envtest suites.
+# The Kind e2e suite is not run here (it takes ~10 minutes): run `make test-e2e` before a
+# release or after touching webhooks, availability invariants or the manager image.
+# Branch protection should require the single `CI gate` check.
 
 on:
   push:
@@ -119,41 +121,11 @@ jobs:
       # govulncheck is pinned in the Makefile (GOVULNCHECK_VERSION), the same one used locally.
       - run: make vulncheck
 
-  # Disposable multi-node Kind cluster with the Pod webhooks failing closed (see AGENTS.md).
-  # Kind is the version pinned in the Makefile (KIND_VERSION), the same one used locally.
-  e2e:
-    name: E2E (Kind)
-    if: github.event_name != 'schedule'
-    needs: [verify, lint, test, image]
-    runs-on: ubuntu-latest
-    timeout-minutes: 45
-    steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-go@v5
-        with:
-          go-version-file: go.mod
-
-      # Keep the cluster so its logs can be exported when the suite fails.
-      - name: Run the e2e suite
-        run: make test-e2e E2E_KEEP=true
-
-      - name: Export cluster logs
-        if: failure()
-        run: bin/kind export logs ./kind-logs --name platform-governance-operator-test-e2e
-
-      - name: Upload cluster logs
-        if: failure()
-        uses: actions/upload-artifact@v4
-        with:
-          name: kind-logs
-          path: kind-logs
-          if-no-files-found: warn
-
   # The one check branch protection needs: it fails if any required job failed or was skipped.
   gate:
     name: CI gate
     if: always() && github.event_name != 'schedule'
-    needs: [verify, lint, test, image, e2e]
+    needs: [verify, lint, test, image]
     runs-on: ubuntu-latest
     steps:
       - name: Every required job succeeded

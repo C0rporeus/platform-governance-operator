@@ -8,4 +8,6 @@ plugins:
   # logcheck validates structured logging calls and parameters (e.g., balanced key-value pairs)
   - module: "sigs.k8s.io/logtools"
     import: "sigs.k8s.io/logtools/logcheck/gclplugin"
-    version: latest
+    # Pinned so the linter only changes when this line does (it was `latest`, which let a new
+    # release alter the lint result without any change in this repository).
+    version: v0.11.0
